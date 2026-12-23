@@ -3,16 +3,25 @@ FROM python:3.12-slim
 
 WORKDIR /app
 
-# Update operating system packages and security patches
+# Update operating system packages
 RUN apt-get update && apt-get upgrade -y \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/*
 
+# Install Python dependencies
 COPY app/requirements.txt .
 
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY app/ .
+# Create a non-root user
+RUN useradd --create-home --uid 10001 appuser \
+    && chown -R appuser:appuser /app
+
+# Copy application files
+COPY --chown=appuser:appuser app/ .
+
+# Switch to non-root user
+USER appuser
 
 EXPOSE 5000
 
