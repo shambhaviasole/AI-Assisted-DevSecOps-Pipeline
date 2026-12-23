@@ -1,3 +1,4 @@
+
 pipeline {
     agent any
 
@@ -34,7 +35,7 @@ pipeline {
                     withSonarQubeEnv('SonarQube') {
                         sh """
                             ${scannerHome}/bin/sonar-scanner \
-                              -Dsonar.projectKey=ai-devsecops \
+                              -Dsonar.projectKey=AI-DevSecOps \
                               -Dsonar.projectName=AI-DevSecOps \
                               -Dsonar.sources=app \
                               -Dsonar.tests=tests \
