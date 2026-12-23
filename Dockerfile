@@ -1,6 +1,12 @@
+
 FROM python:3.12-slim
 
 WORKDIR /app
+
+# Update operating system packages and security patches
+RUN apt-get update && apt-get upgrade -y \
+    && apt-get clean \
+    && rm -rf /var/lib/apt/lists/*
 
 COPY app/requirements.txt .
 
