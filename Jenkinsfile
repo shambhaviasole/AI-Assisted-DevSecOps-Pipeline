@@ -1,4 +1,3 @@
-
 pipeline {
     agent any
 
@@ -58,8 +57,25 @@ pipeline {
             steps {
                 sh '''
                     trivy image --severity HIGH,CRITICAL --exit-code 0 ai-devsecops:${BUILD_NUMBER}
+
+                    trivy image --format json --output trivy-report.json ai-devsecops:${BUILD_NUMBER}
                 '''
             }
+        }
+
+        stage('AI Security Analysis') {
+            steps {
+                sh '''
+                    python3 ai_analyzer.py trivy-report.json
+                '''
+            }
+        }
+    }
+
+    post {
+        always {
+            archiveArtifacts artifacts: 'trivy-report.json, ai-security-report.md',
+                             allowEmptyArchive: true
         }
     }
 }
