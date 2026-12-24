@@ -1,7 +1,9 @@
+
 pipeline {
     agent any
 
     stages {
+
         stage('Checkout') {
             steps {
                 checkout scm
@@ -69,6 +71,23 @@ pipeline {
             steps {
                 sh '''
                     python3 ai_analyzer.py trivy-report.json
+                '''
+            }
+        }
+
+        stage('Deploy Application') {
+            steps {
+                sh '''
+                    docker rm -f devsecops-jenkins || true
+
+                    docker run -d \
+                      --name devsecops-jenkins \
+                      -p 5001:5000 \
+                      ai-devsecops:${BUILD_NUMBER}
+
+                    sleep 5
+
+                    curl --fail http://localhost:5001/health
                 '''
             }
         }
