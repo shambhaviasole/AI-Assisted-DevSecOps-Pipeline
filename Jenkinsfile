@@ -59,6 +59,8 @@ pipeline {
                     trivy image --severity HIGH,CRITICAL --exit-code 0 ai-devsecops:${BUILD_NUMBER}
 
                     trivy image --format json --output trivy-report.json ai-devsecops:${BUILD_NUMBER}
+
+                    trivy image --severity CRITICAL --exit-code 1 ai-devsecops:${BUILD_NUMBER}
                 '''
             }
         }
