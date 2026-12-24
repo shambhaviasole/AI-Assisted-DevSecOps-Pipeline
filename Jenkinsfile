@@ -4,12 +4,14 @@ pipeline {
 
     stages {
 
+        // 1. Checkout Source Code
         stage('Checkout') {
             steps {
                 checkout scm
             }
         }
 
+        // 2. Install Python Dependencies
         stage('Install Dependencies') {
             steps {
                 sh '''
@@ -20,6 +22,7 @@ pipeline {
             }
         }
 
+        // 3. Run Unit Tests
         stage('Run Tests') {
             steps {
                 sh '''
@@ -28,6 +31,7 @@ pipeline {
             }
         }
 
+        // 4. SonarQube Code Analysis (SAST)
         stage('SonarQube Analysis') {
             steps {
                 script {
@@ -47,6 +51,7 @@ pipeline {
             }
         }
 
+        // 5. Build Docker Image
         stage('Build Docker Image') {
             steps {
                 sh '''
@@ -55,6 +60,7 @@ pipeline {
             }
         }
 
+        // 6. Trivy Vulnerability Scan
         stage('Trivy Security Scan') {
             steps {
                 sh '''
@@ -67,6 +73,7 @@ pipeline {
             }
         }
 
+        // 7. AI Security Analysis
         stage('AI Security Analysis') {
             steps {
                 sh '''
@@ -75,6 +82,7 @@ pipeline {
             }
         }
 
+        // 8. Deploy Application
         stage('Deploy Application') {
             steps {
                 sh '''
@@ -91,11 +99,27 @@ pipeline {
                 '''
             }
         }
+
+        // 9. OWASP ZAP DAST Scan
+        stage('OWASP ZAP DAST Scan') {
+            steps {
+                sh '''
+                    docker run --rm --network host \
+                      -v "$WORKSPACE:/zap/wrk/:rw" \
+                      zaproxy/zap-stable:latest \
+                      zap-baseline.py \
+                      -t http://127.0.0.1:5001 \
+                      -r zap-report.html \
+                      -I
+                '''
+            }
+        }
     }
 
+    // 10. Archive Security Reports
     post {
         always {
-            archiveArtifacts artifacts: 'trivy-report.json, ai-security-report.md',
+            archiveArtifacts artifacts: 'trivy-report.json, ai-security-report.md, zap-report.html',
                              allowEmptyArchive: true
         }
     }
