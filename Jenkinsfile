@@ -126,11 +126,58 @@ pipeline {
     }
 
     // 10. Archive Security Reports
-    post {
-        always {
-            archiveArtifacts artifacts: 'trivy-report.json, ai-security-report.md, zap-report.html',
-                             allowEmptyArchive: true
-        }
+
+post {
+    always {
+        archiveArtifacts artifacts: 'trivy-report.json, ai-security-report.md, zap-report.html',
+                         allowEmptyArchive: true
+    }
+
+    success {
+        emailext(
+            to: 'shambhaviasole9@gmail.com',
+            subject: "SUCCESS: ${env.JOB_NAME} - Build #${env.BUILD_NUMBER}",
+            mimeType: 'text/html',
+            body: """
+                <h2>Pipeline Successful!</h2>
+                <p>Your AI-Assisted DevSecOps Pipeline completed successfully.</p>
+                <p><b>Build:</b> ${env.BUILD_NUMBER}</p>
+                <p><b>Status:</b> SUCCESS</p>
+                <p><a href="${env.BUILD_URL}">View Jenkins Build</a></p>
+            """
+        )
+    }
+
+    failure {
+        emailext(
+            to: 'shambhaviasole9@gmail.com',
+            subject: "FAILURE: ${env.JOB_NAME} - Build #${env.BUILD_NUMBER}",
+            mimeType: 'text/html',
+            body: """
+                <h2>Pipeline Failed!</h2>
+                <p>Your DevSecOps pipeline encountered an error.</p>
+                <p><b>Build:</b> ${env.BUILD_NUMBER}</p>
+                <p><b>Status:</b> FAILURE</p>
+                <p><a href="${env.BUILD_URL}">View Jenkins Console Output</a></p>
+            """
+        )
+    }
+
+    unstable {
+        emailext(
+            to: 'shambhaviasole9@gmail.com',
+            subject: "UNSTABLE: ${env.JOB_NAME} - Build #${env.BUILD_NUMBER}",
+            mimeType: 'text/html',
+            body: """
+                <h2>Pipeline Unstable!</h2>
+                <p>Your pipeline completed with an unstable status.</p>
+                <p><b>Build:</b> ${env.BUILD_NUMBER}</p>
+                <p><b>Status:</b> UNSTABLE</p>
+                <p><a href="${env.BUILD_URL}">View Jenkins Build</a></p>
+            """
+        )
     }
 }
 
+
+}
