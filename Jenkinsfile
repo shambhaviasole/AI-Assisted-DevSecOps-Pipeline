@@ -66,7 +66,9 @@ pipeline {
                 sh '''
                     trivy image --severity HIGH,CRITICAL --exit-code 0 ai-devsecops:${BUILD_NUMBER}
 
-                    trivy image --format json --output trivy-report.json ai-devsecops:${BUILD_NUMBER}
+                    trivy image --format json \
+                      --output trivy-report.json \
+                      ai-devsecops:${BUILD_NUMBER}
 
                     trivy image --severity CRITICAL --exit-code 1 ai-devsecops:${BUILD_NUMBER}
                 '''
@@ -104,13 +106,20 @@ pipeline {
         stage('OWASP ZAP DAST Scan') {
             steps {
                 sh '''
+                    mkdir -p zap-output
+                    chmod 777 zap-output
+
                     docker run --rm --network host \
-                      -v "$WORKSPACE:/zap/wrk/:rw" \
+                      -v "$WORKSPACE/zap-output:/zap/wrk/:rw" \
                       zaproxy/zap-stable:latest \
                       zap-baseline.py \
                       -t http://127.0.0.1:5001 \
                       -r zap-report.html \
                       -I
+
+                    test -s zap-output/zap-report.html
+
+                    cp zap-output/zap-report.html zap-report.html
                 '''
             }
         }
@@ -124,3 +133,4 @@ pipeline {
         }
     }
 }
+
