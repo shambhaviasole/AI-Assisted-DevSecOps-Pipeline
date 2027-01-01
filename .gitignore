@@ -1,5 +1,24 @@
+
+# Python virtual environment
 venv/
+.venv/
 __pycache__/
 *.pyc
 .pytest_cache/
+
+# Environment and secrets
 .env
+.env.*
+
+# Generated security reports
+trivy-report.json
+ai-security-report.md
+zap-report.html
+
+# Backup files
+*.backup
+*.bak
+Jenkinsfile.backup
+
+# Temporary files
+*.log

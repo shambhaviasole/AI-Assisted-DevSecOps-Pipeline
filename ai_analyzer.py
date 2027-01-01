@@ -1,38 +1,64 @@
+
 import json
 import sys
 import urllib.request
+import urllib.error
 from collections import Counter
 
 MODEL = "qwen2.5:1.5b"
 OLLAMA_URL = "http://127.0.0.1:11434/api/generate"
+OUTPUT_FILE = "ai-security-report.md"
 
 report_file = sys.argv[1] if len(sys.argv) > 1 else "trivy-report.json"
 
-# Read Trivy JSON report
-with open(report_file, "r") as file:
-    report = json.load(file)
+# Load and validate Trivy report
+try:
+    with open(report_file, "r", encoding="utf-8") as file:
+        report = json.load(file)
+
+    if not isinstance(report, dict):
+        raise ValueError("Invalid Trivy report format.")
+
+except (OSError, json.JSONDecodeError, ValueError) as error:
+    print(f"Unable to read Trivy report: {error}")
+    sys.exit(1)
 
 counts = Counter()
 important_findings = []
+unique_cves = set()
+seen_findings = set()
 
 # Extract verified vulnerability information
 for result in report.get("Results", []):
-    for vuln in result.get("Vulnerabilities", []) or []:
-        severity = vuln.get("Severity", "UNKNOWN")
+    for vuln in result.get("Vulnerabilities") or []:
+        severity = (vuln.get("Severity") or "UNKNOWN").upper()
         counts[severity] += 1
 
+        vulnerability_id = vuln.get("VulnerabilityID", "Unknown")
+        package = vuln.get("PkgName", "Unknown")
+        installed = vuln.get("InstalledVersion", "Unknown")
+
         if severity in ["CRITICAL", "HIGH"]:
+            unique_cves.add(vulnerability_id)
+
+            # Avoid duplicate package/CVE entries in the report
+            key = (vulnerability_id, package, installed)
+
+            if key in seen_findings:
+                continue
+
+            seen_findings.add(key)
+
             important_findings.append({
-                "id": vuln.get("VulnerabilityID", "Unknown"),
+                "id": vulnerability_id,
                 "severity": severity,
-                "package": vuln.get("PkgName", "Unknown"),
-                "installed_version": vuln.get("InstalledVersion", "Unknown"),
+                "package": package,
+                "installed_version": installed,
                 "fixed_version": vuln.get("FixedVersion") or "No fix listed",
-                "title": vuln.get("Title", "No title"),
-                "description": (vuln.get("Description") or "")[:250]
+                "title": vuln.get("Title") or "No title"
             })
 
-# Generate exact statistics using Python
+# Calculate verified statistics
 severities = ["CRITICAL", "HIGH", "MEDIUM", "LOW", "UNKNOWN"]
 total = sum(counts.values())
 
@@ -41,7 +67,9 @@ verified_report = [
     "",
     "## 1. Verified Trivy Scan Results",
     "",
-    f"**Total vulnerabilities: {total}**",
+    f"- Total vulnerability occurrences: {total}",
+    f"- Unique HIGH/CRITICAL CVE IDs: {len(unique_cves)}",
+    f"- Unique HIGH/CRITICAL package findings: {len(important_findings)}",
     "",
     "| Severity | Count |",
     "|---|---:|"
@@ -68,33 +96,37 @@ if important_findings:
             ""
         ])
 else:
-    verified_report.append("No HIGH or CRITICAL findings were reported by Trivy.")
+    verified_report.append(
+        "No HIGH or CRITICAL findings were reported by Trivy."
+    )
 
-# Ask AI only to explain the supplied findings
-print("Sending vulnerability details to Qwen AI...")
+# Generate AI guidance
+def generate_ai_guidance():
+    print("Sending vulnerability details to Qwen AI...")
 
-prompt = f"""
+    # Limit AI input to avoid excessively large prompts
+    ai_findings = important_findings[:8]
+
+    prompt = f"""
 You are a cybersecurity remediation assistant.
 
-The following information comes from a Trivy Docker image scan:
-{json.dumps(important_findings[:8], indent=2)}
+These are verified findings from a Trivy Docker image scan:
+{json.dumps(ai_findings, indent=2)}
 
-Your task is to provide GENERAL remediation guidance.
+Provide concise and practical GENERAL remediation guidance.
 
 Rules:
-- Do not explain individual CVEs.
-- Do not repeat vulnerability IDs.
-- Do not invent technical details or attack methods.
-- Do not invent package versions or fixed versions.
-- Do not calculate vulnerability counts.
-- Do not claim that a vulnerability is fixed.
-- Recommend checking official Debian security advisories
-  and package maintainers for available patches.
-- If no fixed version is listed, recommend monitoring
-  official security updates.
-- Explain the importance of rebuilding and rescanning
-  the Docker image after updates.
-- Keep the language simple and the report concise.
+- Treat the supplied Trivy findings as the verified source.
+- Do not invent vulnerabilities, CVEs, package versions or fixes.
+- Do not change severity levels or calculate vulnerability counts.
+- Do not claim vulnerabilities have been fixed.
+- Explain that packages with no listed fixed version
+  require monitoring of official security advisories.
+- Recommend checking Debian security advisories and
+  package maintainer guidance.
+- Explain rebuilding and rescanning the Docker image.
+- Avoid recommending obsolete tools.
+- Use simple language suitable for a DevSecOps report.
 
 Use these headings:
 1. Security Risks
@@ -103,23 +135,22 @@ Use these headings:
 4. Final Recommendations
 """
 
-payload = {
-    "model": MODEL,
-    "prompt": prompt,
-    "stream": False,
-    "options": {
-        "temperature": 0.1,
-        "num_ctx": 4096
+    payload = {
+        "model": MODEL,
+        "prompt": prompt,
+        "stream": False,
+        "options": {
+            "temperature": 0.1,
+            "num_ctx": 4096
+        }
     }
-}
 
-request = urllib.request.Request(
-    OLLAMA_URL,
-    data=json.dumps(payload).encode("utf-8"),
-    headers={"Content-Type": "application/json"}
-)
+    request = urllib.request.Request(
+        OLLAMA_URL,
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Content-Type": "application/json"}
+    )
 
-try:
     with urllib.request.urlopen(request, timeout=600) as response:
         result = json.loads(response.read().decode("utf-8"))
 
@@ -127,6 +158,13 @@ try:
 
     if not ai_report:
         raise RuntimeError("Qwen returned an empty response.")
+
+    return ai_report
+
+
+# Save verified results even if AI is unavailable
+try:
+    ai_report = generate_ai_guidance()
 
     verified_report.extend([
         "",
@@ -137,22 +175,26 @@ try:
         ai_report
     ])
 
-    with open("ai-security-report.md", "w") as file:
-        file.write("\n".join(verified_report))
+    with open(OUTPUT_FILE, "w", encoding="utf-8") as file:
+        file.write("\n".join(verified_report) + "\n")
 
     print("\nAI analysis completed successfully!")
-    print("Report saved as: ai-security-report.md")
-
-    print("\n----- VERIFIED VULNERABILITY COUNTS -----")
-    for severity in severities:
-        print(f"{severity}: {counts[severity]}")
-    print(f"TOTAL: {total}")
 
 except Exception as error:
-    # Save the verified scan results even if AI is unavailable
-    with open("ai-security-report.md", "w") as file:
-        file.write("\n".join(verified_report))
+    with open(OUTPUT_FILE, "w", encoding="utf-8") as file:
+        file.write("\n".join(verified_report) + "\n")
 
     print("\nVerified Trivy report saved.")
     print("AI analysis failed:", error)
     sys.exit(1)
+
+# Display verified statistics
+print("\n----- VERIFIED VULNERABILITY COUNTS -----")
+
+for severity in severities:
+    print(f"{severity}: {counts[severity]}")
+
+print(f"TOTAL: {total}")
+print(f"Unique HIGH/CRITICAL CVE IDs: {len(unique_cves)}")
+print(f"Unique HIGH/CRITICAL package findings: {len(important_findings)}")
+print(f"\nReport saved as: {OUTPUT_FILE}")
