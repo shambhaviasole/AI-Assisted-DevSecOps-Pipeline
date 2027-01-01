@@ -123,61 +123,96 @@ pipeline {
                 '''
             }
         }
+
+        // 10. Push Docker Image to Docker Hub
+        stage('Push Image to Docker Hub') {
+            steps {
+                withCredentials([
+                    usernamePassword(
+                        credentialsId: 'dockerhub-credentials',
+                        usernameVariable: 'DOCKERHUB_USERNAME',
+                        passwordVariable: 'DOCKERHUB_TOKEN'
+                    )
+                ]) {
+                    sh '''
+                        set -eu
+
+                        export DOCKER_CONFIG="$(mktemp -d)"
+
+                        trap 'docker logout >/dev/null 2>&1 || true; rm -rf "$DOCKER_CONFIG"' EXIT
+
+                        IMAGE_REPO="${DOCKERHUB_USERNAME}/ai-devsecops"
+
+                        echo "$DOCKERHUB_TOKEN" | docker login \
+                            --username "$DOCKERHUB_USERNAME" \
+                            --password-stdin
+
+                        docker tag ai-devsecops:${BUILD_NUMBER} \
+                            ${IMAGE_REPO}:${BUILD_NUMBER}
+
+                        docker tag ai-devsecops:${BUILD_NUMBER} \
+                            ${IMAGE_REPO}:latest
+
+                        docker push ${IMAGE_REPO}:${BUILD_NUMBER}
+
+                        docker push ${IMAGE_REPO}:latest
+                    '''
+                }
+            }
+        }
     }
 
-    // 10. Archive Security Reports
+    // Archive Reports and Send Email Notifications
+    post {
+        always {
+            archiveArtifacts artifacts: 'trivy-report.json, ai-security-report.md, zap-report.html',
+                             allowEmptyArchive: true
+        }
 
-post {
-    always {
-        archiveArtifacts artifacts: 'trivy-report.json, ai-security-report.md, zap-report.html',
-                         allowEmptyArchive: true
+        success {
+            emailext(
+                to: 'shambhaviasole9@gmail.com',
+                subject: "SUCCESS: ${env.JOB_NAME} - Build #${env.BUILD_NUMBER}",
+                mimeType: 'text/html',
+                body: """
+                    <h2>Pipeline Successful!</h2>
+                    <p>Your AI-Assisted DevSecOps Pipeline completed successfully.</p>
+                    <p><b>Build:</b> ${env.BUILD_NUMBER}</p>
+                    <p><b>Status:</b> SUCCESS</p>
+                    <p><b>Docker Hub:</b> shambhaviasole/ai-devsecops:${env.BUILD_NUMBER}</p>
+                    <p><a href="${env.BUILD_URL}">View Jenkins Build</a></p>
+                """
+            )
+        }
+
+        failure {
+            emailext(
+                to: 'shambhaviasole9@gmail.com',
+                subject: "FAILURE: ${env.JOB_NAME} - Build #${env.BUILD_NUMBER}",
+                mimeType: 'text/html',
+                body: """
+                    <h2>Pipeline Failed!</h2>
+                    <p>Your DevSecOps pipeline encountered an error.</p>
+                    <p><b>Build:</b> ${env.BUILD_NUMBER}</p>
+                    <p><b>Status:</b> FAILURE</p>
+                    <p><a href="${env.BUILD_URL}">View Jenkins Console Output</a></p>
+                """
+            )
+        }
+
+        unstable {
+            emailext(
+                to: 'shambhaviasole9@gmail.com',
+                subject: "UNSTABLE: ${env.JOB_NAME} - Build #${env.BUILD_NUMBER}",
+                mimeType: 'text/html',
+                body: """
+                    <h2>Pipeline Unstable!</h2>
+                    <p>Your pipeline completed with an unstable status.</p>
+                    <p><b>Build:</b> ${env.BUILD_NUMBER}</p>
+                    <p><b>Status:</b> UNSTABLE</p>
+                    <p><a href="${env.BUILD_URL}">View Jenkins Build</a></p>
+                """
+            )
+        }
     }
-
-    success {
-        emailext(
-            to: 'shambhaviasole9@gmail.com',
-            subject: "SUCCESS: ${env.JOB_NAME} - Build #${env.BUILD_NUMBER}",
-            mimeType: 'text/html',
-            body: """
-                <h2>Pipeline Successful!</h2>
-                <p>Your AI-Assisted DevSecOps Pipeline completed successfully.</p>
-                <p><b>Build:</b> ${env.BUILD_NUMBER}</p>
-                <p><b>Status:</b> SUCCESS</p>
-                <p><a href="${env.BUILD_URL}">View Jenkins Build</a></p>
-            """
-        )
-    }
-
-    failure {
-        emailext(
-            to: 'shambhaviasole9@gmail.com',
-            subject: "FAILURE: ${env.JOB_NAME} - Build #${env.BUILD_NUMBER}",
-            mimeType: 'text/html',
-            body: """
-                <h2>Pipeline Failed!</h2>
-                <p>Your DevSecOps pipeline encountered an error.</p>
-                <p><b>Build:</b> ${env.BUILD_NUMBER}</p>
-                <p><b>Status:</b> FAILURE</p>
-                <p><a href="${env.BUILD_URL}">View Jenkins Console Output</a></p>
-            """
-        )
-    }
-
-    unstable {
-        emailext(
-            to: 'shambhaviasole9@gmail.com',
-            subject: "UNSTABLE: ${env.JOB_NAME} - Build #${env.BUILD_NUMBER}",
-            mimeType: 'text/html',
-            body: """
-                <h2>Pipeline Unstable!</h2>
-                <p>Your pipeline completed with an unstable status.</p>
-                <p><b>Build:</b> ${env.BUILD_NUMBER}</p>
-                <p><b>Status:</b> UNSTABLE</p>
-                <p><a href="${env.BUILD_URL}">View Jenkins Build</a></p>
-            """
-        )
-    }
-}
-
-
 }
